@@ -1,0 +1,10 @@
+# .gitignore | Bui The Vinh | Ignore editor, OS and local environment artefacts
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.log

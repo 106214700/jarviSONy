@@ -1,50 +1,45 @@
 <?php
-// index.php | owner: Vinh | Part 2 page template (see guide Part A6)
-$page_title       = "Home";
-$body_class       = "page-home";
-$active_page      = "home";
+/*
+ * index.php | Bui The Vinh | Home page converted to shared PHP includes with live job search
+ */
+
+$page_title       = 'Home';
+$body_class       = 'page-home';
+$active_page      = 'home';
 $meta_description = 'Pedapigogy Learn builds digital learning tools and online platforms for schools, universities and workplaces.';
-$extra_head = <<<'HTML'
-<style>
+$extra_head       = '    <style>
         /* Embedded example: slightly larger slogan on Home for emphasis. */
         .page-home .home-hero__slogan {
             font-size: var(--text-lg);
         }
-    </style>
-HTML;
+    </style>';
+
 require_once __DIR__ . '/functions.php';
 include __DIR__ . '/header.inc';
 ?>
-        <!-- Hero section: contains company name (h1), slogan and hero illustration. Semantic use: h1 is page title, sections group related content. -->
+        <!-- Hero section: contains company name (h1), slogan and hero illustration. -->
         <section class="home-hero home-section" aria-label="Welcome">
             <div class="container home-hero__inner">
                 <div>
-                    <!-- h1 must be unique on the page. Use company name for the main heading. -->
                     <h1>Pedapigogy Learn</h1>
                     <p class="home-hero__slogan">Learning that leaves no one behind.</p>
-                    <p class="home-hero__desc">Pedapigogy Learn builds digital learning tools and online platforms for
-                        schools, universities and workplaces. Every product is designed to be accessible and inclusive
-                        from the first sketch.</p>
+                    <p class="home-hero__desc">Pedapigogy Learn builds digital learning tools and online platforms for schools, universities and workplaces. Every product is designed to be accessible and inclusive from the first sketch.</p>
 
-                    <!-- Search form: role=search, GET to search.php (Part 2: the search runs on the jobs table in the database). -->
                     <form class="home-search" role="search" action="search.php" method="get">
                         <label for="q" class="visually-hidden">Search jobs</label>
-                        <input id="q" name="q" type="search" placeholder="Search jobs by keyword, e.g. 'accessibility'"
->
+                        <input id="q" name="q" type="search" placeholder="Search jobs by keyword, e.g. 'accessibility'">
                         <button class="btn" type="submit">Search</button>
-                        <p class="home-search__note">Searches the open jobs in our database.</p>
+                        <p class="home-search__note">Search open roles by title, reference number or skill.</p>
                     </form>
                 </div>
 
                 <figure class="home-hero__image">
-                    <img src="images/hero-learning.svg"
-                        alt="Illustration of a laptop showing a lesson, with a small pink student pig peeking from behind the screen and a book floating beside it" width="600"
-                        height="400">
+                    <img src="images/hero-learning.svg" alt="Illustration of a laptop showing a lesson, with a small pink student pig peeking from behind the screen and a book floating beside it" width="600" height="400">
                 </figure>
             </div>
         </section>
 
-        <!-- Hiring timeline: demonstrates merged cells (colspan and rowspan) as required. Wrapped in .table-scroll for small screens. -->
+        <!-- Hiring timeline: demonstrates merged cells (colspan and rowspan). -->
         <section class="home-section container">
             <h2>Hiring timeline</h2>
             <div class="table-scroll">
@@ -80,12 +75,9 @@ include __DIR__ . '/header.inc';
             </div>
         </section>
 
-        <!-- Aboriginal & Torres Strait Islander commitment section: owned by Vinh and present on index and footer. Use semantic <aside> to mark an important related statement. -->
+        <!-- Aboriginal & Torres Strait Islander commitment section -->
         <section class="home-section home-commitment container" aria-labelledby="commitment-title">
             <h2 id="commitment-title" class="home-commitment__title">Our commitment to reconciliation</h2>
-            <p>We acknowledge and respect the Traditional Owners of the lands where we live and work, and we pay our
-                respects to Elders past, present and emerging.</p>
+            <p>We acknowledge and respect the Traditional Owners of the lands where we live and work, and we pay our respects to Elders past, present and emerging.</p>
         </section>
-
-    
 <?php include __DIR__ . '/footer.inc'; ?>

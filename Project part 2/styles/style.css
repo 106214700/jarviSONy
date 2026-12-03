@@ -1,9 +1,11 @@
 /*
-  styles/style.css (Part 2: moved from styles.css)
-  Sections 0-7, 12, 13 and 14 owned by Vinh (tokens, header, footer, home, messages, login).
-  Section 8 = Nguyen (jobs and search), 9 = Dung (apply), 10 = Quan (about), 11 = Nguyen (responsive), 15 = Quan (manage).
-  Follow the project contract: variables, spacing, section banners and page-prefixed selectors.
-*/
+ * styles/style.css | Team jarviSONy (Vinh, Nguyen, Dung, Quan) | Master stylesheet for COS10026 Part 2
+ * Section ownership:
+ *   Sections 0-7, 12, 13, 14 : Bui The Vinh
+ *   Sections 8, 11           : Nguyen Khoa Nguyen
+ *   Section 9                : Pham Tran Quoc Dung
+ *   Sections 10, 15          : Bui Minh Quan
+ */
 
 /* ==========================================================================
    SECTION 0 - TOKENS (colors, spacing, type scale)
@@ -366,9 +368,8 @@ a[target="_blank"]::after {
 }
 
 /* ==========================================================================
-   SECTION 8 - PAGE: JOBS (owner: Nguyen)
+   SECTION 8 - PAGE: JOBS & SEARCH (owner: Nguyen)
    ========================================================================== */
-
 .page-jobs,
 .page-home,
 .page-apply {
@@ -401,8 +402,41 @@ a[target="_blank"]::after {
 
 .page-jobs .jobs-intro {
   max-width: 60ch;
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
   color: var(--color-ink-soft);
+}
+
+.page-jobs .jobs-search {
+  margin: 0 0 var(--space-4) 0;
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.page-jobs .jobs-search__label {
+  display: block;
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  margin-bottom: var(--space-1);
+}
+
+.page-jobs .jobs-search__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.page-jobs .jobs-search__controls input[type="search"] {
+  flex: 1 1 16rem;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-ink-soft);
+  border-radius: var(--radius);
+  background-color: var(--color-bg);
+  color: var(--color-ink);
+  font: inherit;
 }
 
 .page-jobs .jobs-aside {
@@ -431,7 +465,8 @@ a[target="_blank"]::after {
   content: "";
 }
 
-.page-jobs #open-roles {
+.page-jobs #open-roles,
+.page-jobs #search-results-heading {
   display: flow-root;
   padding-bottom: var(--space-2);
   border-bottom: 3px solid var(--color-accent);
@@ -540,43 +575,26 @@ a[target="_blank"]::after {
   margin-bottom: 0;
 }
 
-@media (max-width: 48rem) {
-  .page-jobs .jobs-aside {
-    float: none;
-    width: auto;
-    margin-left: 0;
-  }
-}
-
-@media (max-width: 34rem) {
-
-  .page-jobs .jobs-job,
-  .page-jobs .jobs-wrap>section[aria-labelledby="how-to-apply"] {
-    padding: var(--space-3);
-  }
-
-  .page-jobs .jobs-meta {
-    grid-template-columns: 1fr;
-    gap: 0;
-  }
-
-  .page-jobs .jobs-meta dd {
-    margin-bottom: var(--space-2);
-  }
-
-  .page-jobs .jobs-meta dd:last-child {
-    margin-bottom: 0;
-  }
-}
-
 /* ==========================================================================
+<<<<<<< HEAD:Part2Part2Part2/styles/style.css
    SECTION 9 - PAGE: APPLY (owner: Dung)
    Selector focus: attribute selectors, :checked, :focus-within, ::placeholder.
    Part 2: the :invalid / :valid rules were removed (the form has no HTML
    validation any more, so they never matched). Server error list and
    confirmation styles are at the end of this section.
    Layout: CSS Grid (fluid, no media queries needed).
+=======
+   SECTION 9 - PAGE: APPLY & EOI RESULT (owner: Dung)
+>>>>>>> 7a0cc3f (part 2 progress):Project part 2/styles/style.css
    ========================================================================== */
+.page-apply {
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+.page-apply main {
+  padding: var(--space-5) 0;
+}
+
 .page-apply .apply-intro {
   max-width: 45rem;
 }
@@ -602,7 +620,6 @@ a[target="_blank"]::after {
   color: var(--color-primary-dark);
 }
 
-/* Grid: as many columns as fit, each at least 16rem wide (or full width). */
 .page-apply .apply-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
@@ -623,7 +640,6 @@ a[target="_blank"]::after {
   font-weight: 600;
 }
 
-/* Required fields show an asterisk; the intro also says what * means. */
 .page-apply .apply-label--required::after {
   content: " *";
   color: var(--color-error);
@@ -659,12 +675,14 @@ a[target="_blank"]::after {
   opacity: 1;
 }
 
-/* Highlight the field being used. */
 .page-apply .apply-field:focus-within .apply-label {
   color: var(--color-action);
 }
 
+<<<<<<< HEAD:Part2Part2Part2/styles/style.css
 /* Radios and checkboxes: large click area, wrapped in their label. */
+=======
+>>>>>>> 7a0cc3f (part 2 progress):Project part 2/styles/style.css
 .page-apply .apply-choices {
   display: flex;
   flex-wrap: wrap;
@@ -684,7 +702,6 @@ a[target="_blank"]::after {
   accent-color: var(--color-primary);
 }
 
-/* Adjacent sibling + :checked: bold the text of a ticked skill. */
 .page-apply input[type="checkbox"]:checked+span {
   font-weight: 700;
 }
@@ -695,6 +712,7 @@ a[target="_blank"]::after {
   gap: var(--space-3);
 }
 
+<<<<<<< HEAD:Part2Part2Part2/styles/style.css
 /* ---------- Part 2: process_eoi.php results ----------
    The boxes themselves use .msg / .msg--error / .msg--success from Section 13. */
 .page-apply .apply-errors h1,
@@ -739,7 +757,68 @@ a[target="_blank"]::after {
 /* ==========================================================================
    SECTION 10 - PAGE: ABOUT (owner: Quan) - intentionally left for the other team member
    ========================================================================== */
+=======
+/* Server-side validation summary and EOI confirmation styles */
+.page-apply .apply-errors h2 {
+  margin-top: 0;
+  font-size: var(--text-lg);
+  color: var(--color-error);
+}
+>>>>>>> 7a0cc3f (part 2 progress):Project part 2/styles/style.css
 
+.page-apply .apply-errors ul {
+  margin: var(--space-2) 0 0 0;
+  padding-left: 1.4rem;
+}
+
+.page-apply .apply-errors li {
+  margin-bottom: var(--space-1);
+}
+
+.page-apply .apply-confirm__lead {
+  font-size: var(--text-lg);
+}
+
+.page-apply .apply-confirm__number {
+  font-size: var(--text-xl);
+  color: var(--color-primary-dark);
+}
+
+.page-apply .apply-summary {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-primary);
+  border-radius: var(--radius);
+  max-width: 50rem;
+}
+
+.page-apply .apply-summary h2 {
+  margin-top: 0;
+}
+
+.page-apply .apply-summary__list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.page-apply .apply-summary__list dt {
+  font-weight: 700;
+  color: var(--color-primary-dark);
+}
+
+.page-apply .apply-summary__list dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+/* ==========================================================================
+   SECTION 10 - PAGE: ABOUT (owner: Quan)
+   ========================================================================== */
 .page-about {
   --color-ink: #4f2634;
   --color-ink-soft: #765461;
@@ -770,7 +849,6 @@ a[target="_blank"]::after {
   border-bottom: 3px solid var(--color-accent);
 }
 
-/* 2. nested list about group*/
 .page-about .about-group {
   padding: var(--space-3) var(--space-4);
   background: var(--color-surface);
@@ -792,7 +870,6 @@ a[target="_blank"]::after {
   color: var(--color-primary);
 }
 
-/* 3. member list */
 .page-about .about-members {
   margin: var(--space-3) 0;
   padding: var(--space-4);
@@ -817,7 +894,6 @@ a[target="_blank"]::after {
   border-top: none;
 }
 
-/* BADGE ID: inline-block, rounded, monospace font, red on pink background, with "ID" prefix */
 .page-about .about-id {
   display: inline-block;
   margin-left: var(--space-2);
@@ -835,11 +911,18 @@ a[target="_blank"]::after {
   content: "ID ";
 }
 
+.page-about .about-role {
+  display: inline-block;
+  margin-left: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
 .page-about .about-members dd {
   margin: var(--space-2) 0 0 0;
 }
 
-/* quote citation */
 .page-about .about-members blockquote {
   margin: var(--space-2) 0;
   padding: var(--space-2) var(--space-3);
@@ -866,7 +949,6 @@ a[target="_blank"]::after {
   font-style: italic;
 }
 
-/* 4. group photo */
 .page-about .about-figure {
   margin: var(--space-3) 0;
   padding: var(--space-3);
@@ -890,7 +972,6 @@ a[target="_blank"]::after {
   font-size: var(--text-sm);
 }
 
-/* 5. fun fact table */
 .page-about .about-table {
   width: 100%;
   border-collapse: collapse;
@@ -912,77 +993,148 @@ a[target="_blank"]::after {
   vertical-align: top;
 }
 
-/* hàng tiêu đề màu đỏ rượu #751d3a giống hiring timeline */
 .page-about .about-table thead th {
   background-color: #751d3a;
   color: #fff8fa;
 }
 
-/* cột tiêu đề tên members */
 .page-about .about-table tbody th {
   background-color: #fff0f5;
   color: #751d3a;
   font-weight: 700;
 }
 
-/* dòng sọc kẽ */
 .page-about .about-table tbody tr:nth-child(even) td {
   background-color: #fff0f5;
 }
 
-/* effect hover) */
 .page-about .about-table tbody tr:hover th,
 .page-about .about-table tbody tr:hover td {
   background-color: #ffe9ef;
 }
 
 /* ==========================================================================
-   SECTION 11 - RESPONSIVE MEDIA QUERIES (Sprint 2)
+   SECTION 11 - RESPONSIVE MEDIA QUERIES (owner: Nguyen)
+   Mobile-first baseline + 600px and 900px progressive breakpoints.
    ========================================================================== */
-@media (max-width: 48rem) {
-  .page-home .home-hero__inner {
-    grid-template-columns: 1fr;
-  }
-
-  .site-header__inner,
-  .site-nav__list,
-  .site-footer__links,
-  .page-home .home-search {
-    flex-wrap: wrap;
-  }
-
-  .page-home .home-search input[type="search"] {
-    flex: 1 1 12rem;
-    min-width: 0;
-  }
+/* Small screens first (< 600px, verified down to 360px): single-column layout, zero horizontal page overflow */
+.site-header__inner {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--space-2) 0;
 }
 
-/* Phone: tighter spacing and smaller headings */
-@media (max-width: 34rem) {
-  h1 {
-    font-size: var(--text-2xl);
-  }
+.site-nav__list {
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
 
-  h2 {
-    font-size: var(--text-xl);
-  }
+.site-footer__links {
+  flex-direction: column;
+  gap: var(--space-2);
+}
 
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.page-home .home-hero__inner {
+  grid-template-columns: 1fr;
+}
+
+.page-home .home-search {
+  flex-wrap: wrap;
+}
+
+.page-home .home-search input[type="search"] {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.page-jobs .jobs-aside {
+  float: none;
+  width: 100%;
+  margin: 0 0 var(--space-4) 0;
+}
+
+.page-jobs .jobs-meta,
+.page-apply .apply-summary__list {
+  grid-template-columns: 1fr;
+  gap: var(--space-1);
+}
+
+.page-jobs .jobs-meta dd,
+.page-apply .apply-summary__list dd {
+  margin-bottom: var(--space-2);
+}
+
+.page-jobs .jobs-job,
+.page-jobs .jobs-wrap>section[aria-labelledby="how-to-apply"],
+.page-apply .apply-fieldset,
+.page-about .about-members,
+.page-about .about-figure {
+  padding: var(--space-3);
+}
+
+.page-apply .apply-grid {
+  grid-template-columns: 1fr;
+}
+
+/* Tablet and up (>= 600px) */
+@media (min-width: 600px) {
   .site-header__inner {
-    padding: var(--space-2) 0;
-  }
-
-  .site-nav__list {
-    gap: var(--space-2);
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--space-3) 0;
   }
 
   .site-footer__links {
-    flex-direction: column;
-    gap: var(--space-2);
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-3);
   }
 
-  .page-about .about-members,
-  .page-about .about-figure {
-    padding: var(--space-3);
+  .page-home .home-search input[type="search"] {
+    flex: 1 1 14rem;
+  }
+
+  .page-jobs .jobs-meta,
+  .page-apply .apply-summary__list {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .page-jobs .jobs-meta dd,
+  .page-apply .apply-summary__list dd {
+    margin-bottom: 0;
+  }
+
+  .page-jobs .jobs-job,
+  .page-jobs .jobs-wrap>section[aria-labelledby="how-to-apply"],
+  .page-apply .apply-fieldset,
+  .page-about .about-members {
+    padding: var(--space-4);
+  }
+
+  .page-apply .apply-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  }
+}
+
+/* Desktop and up (>= 900px) */
+@media (min-width: 900px) {
+  .page-home .home-hero__inner {
+    grid-template-columns: 1fr 320px;
+  }
+
+  .page-jobs .jobs-aside {
+    float: right;
+    width: 25%;
+    margin: 0 0 var(--space-4) var(--space-4);
   }
 }
 
@@ -1021,47 +1173,123 @@ a[target="_blank"]::after {
   outline-offset: 2px;
 }
 
-
 /* ==========================================================================
    SECTION 13 - SHARED MESSAGES (owner: Vinh)
-   Used by every page for errors, confirmations and notices. Add role="alert"
-   to errors and role="status" to success/info messages.
    ========================================================================== */
 .msg {
-  margin: var(--space-3) 0;
+  margin: 0 0 var(--space-4) 0;
   padding: var(--space-3) var(--space-4);
-  border: 2px solid var(--color-border);
-  border-left-width: 8px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-primary-dark);
   border-radius: var(--radius);
-  background: var(--color-surface);
+  background-color: var(--color-surface);
   color: var(--color-ink);
+}
+
+.msg p:last-child {
+  margin-bottom: 0;
 }
 
 .msg--error {
   border-color: var(--color-error);
-  background: var(--color-error-bg);
+  border-left: 4px solid var(--color-error);
+  background-color: var(--color-error-bg);
+  color: var(--color-ink);
 }
 
 .msg--success {
   border-color: var(--color-success);
-  background: #EAF6EE;
-}
-
-.msg h2 {
-  margin-top: 0;
-  font-size: var(--text-lg);
-}
-
-.msg ul {
-  margin: var(--space-2) 0 0;
-  padding-left: var(--space-4);
+  border-left: 4px solid var(--color-success);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
 }
 
 /* ==========================================================================
-   SECTION 14 - PAGE: LOGIN (owner: Vinh)
-   Pink theme for the login and manage pages (same tokens as the other pages).
+   SECTION 14 - PAGE: MANAGER LOGIN (owner: Vinh)
    ========================================================================== */
-.page-login,
+.page-login {
+  --color-ink: #4f2634;
+  --color-ink-soft: #765461;
+  --color-bg: #fff8fa;
+  --color-surface: #fff0f5;
+  --color-primary: #fc809f;
+  --color-primary-dark: #751d3a;
+  --color-teal: #751d3a;
+  --color-accent: #fc809f;
+  --color-accent-soft: #ffc9d7;
+  --color-border: #ffc9d7;
+  --color-error: #b3261e;
+  --color-focus: #751d3a;
+  --color-hero-start: #ffe9ef;
+  --color-hero-end: #ffe9ef;
+  --color-hero-dot: #ffc9d7;
+  --color-stripe: #fff0f5;
+  --color-hover: #ffe9ef;
+}
+
+.page-login main {
+  padding: var(--space-5) 0;
+}
+
+.page-login .login-wrap {
+  max-width: 34rem;
+}
+
+.page-login .login-intro {
+  color: var(--color-ink-soft);
+}
+
+.page-login .login-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.page-login .login-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background-color: var(--color-surface);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.page-login .login-fieldset legend {
+  padding-inline: var(--space-2);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+}
+
+.page-login .login-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.page-login .login-label {
+  font-weight: 600;
+}
+
+.page-login input[type="text"],
+.page-login input[type="password"] {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-ink-soft);
+  border-radius: var(--radius);
+  background-color: var(--color-bg);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.page-login .login-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* ==========================================================================
+   SECTION 15 - PAGE: HR MANAGER PORTAL (owner: Quan)
+   ========================================================================== */
 .page-manage {
   --color-ink: #4f2634;
   --color-ink-soft: #765461;
@@ -1082,50 +1310,141 @@ a[target="_blank"]::after {
   --color-hover: #ffe9ef;
 }
 
-.page-login main,
 .page-manage main {
   padding: var(--space-5) 0;
 }
 
-.page-login .login-intro {
-  max-width: 40rem;
+.page-manage .manage-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-3);
 }
 
-.page-login .login-form {
+.page-manage .manage-topbar h1 {
+  margin-bottom: 0;
+}
+
+.page-manage .manage-user {
+  margin: 0;
+  color: var(--color-ink-soft);
+}
+
+.page-manage .manage-filters {
   display: grid;
+  grid-template-columns: 1fr;
   gap: var(--space-3);
-  max-width: 26rem;
-  padding: var(--space-4);
-  border: 2px solid var(--color-border);
+  padding: var(--space-3);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius);
-  background: var(--color-surface);
 }
 
-.page-login .login-field {
+@media (min-width: 600px) {
+  .page-manage .manage-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .page-manage .manage-filters {
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    align-items: end;
+  }
+}
+
+.page-manage .manage-field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
-.page-login .login-field label {
+.page-manage .manage-field label {
   font-weight: 600;
+  color: var(--color-primary-dark);
 }
 
-.page-login .login-field input {
-  width: 100%;
+.page-manage .manage-field input[type="text"],
+.page-manage .manage-field select,
+.page-manage .status-form select {
   padding: var(--space-2);
-  border: 1px solid var(--color-ink-soft);
-  border-radius: .375rem;
+  border: 2px solid var(--color-ink-soft);
+  border-radius: var(--radius);
+  background-color: var(--color-bg);
   color: var(--color-ink);
-  background: var(--color-bg);
   font: inherit;
 }
 
-.page-login .login-field:focus-within label {
-  color: var(--color-action);
+.page-manage .manage-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
 }
 
-/* ==========================================================================
-   SECTION 15 - PAGE: MANAGE (owner: Quan)
-   Add the manager page styles here (filters, table, status form, delete box).
-   ========================================================================== */
+.page-manage .manage-table {
+  font-size: var(--text-sm);
+  background-color: var(--color-bg);
+}
+
+.page-manage .manage-table tbody tr:nth-child(even) td {
+  background-color: var(--color-stripe);
+}
+
+.page-manage .manage-table tbody tr:hover td {
+  background-color: var(--color-hover);
+}
+
+.page-manage .status-form {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.page-manage .manage-delete {
+  margin-top: var(--space-5);
+  padding: var(--space-4);
+  border: 2px solid var(--color-error);
+  border-radius: var(--radius);
+  background-color: var(--color-error-bg);
+}
+
+.page-manage .manage-delete h2 {
+  margin-top: 0;
+  color: var(--color-error);
+}
+
+.page-manage .manage-delete-form,
+.page-manage .manage-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-end;
+}
+
+.page-manage .btn--danger {
+  background-color: var(--color-error);
+  color: #ffffff;
+}
+
+.page-manage .btn--danger:hover,
+.page-manage .btn--danger:focus {
+  background-color: var(--color-primary-dark);
+  color: #ffffff;
+}
+
+.page-manage .btn--secondary {
+  display: inline-block;
+  background-color: var(--color-bg);
+  color: var(--color-primary-dark);
+  border: 2px solid var(--color-primary-dark);
+}
+
+.page-manage .btn--secondary:hover,
+.page-manage .btn--secondary:focus {
+  background-color: var(--color-primary-dark);
+  color: #ffffff;
+}
