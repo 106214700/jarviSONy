@@ -20,10 +20,10 @@
 
     <header class="site-header">
         <div class="container site-header__inner">
-            <div class="site-logo">
+            <a class="site-logo" href="index.php">
                 <img src="images/logo.svg" alt="" width="48" height="48">
                 <span class="site-logo__name">Pedapigogy Learn</span>
-            </div>
+            </a>
 <?php include __DIR__ . '/nav.inc'; ?>
         </div>
     </header>

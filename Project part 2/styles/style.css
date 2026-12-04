@@ -576,16 +576,7 @@ a[target="_blank"]::after {
 }
 
 /* ==========================================================================
-<<<<<<< HEAD:Part2Part2Part2/styles/style.css
-   SECTION 9 - PAGE: APPLY (owner: Dung)
-   Selector focus: attribute selectors, :checked, :focus-within, ::placeholder.
-   Part 2: the :invalid / :valid rules were removed (the form has no HTML
-   validation any more, so they never matched). Server error list and
-   confirmation styles are at the end of this section.
-   Layout: CSS Grid (fluid, no media queries needed).
-=======
    SECTION 9 - PAGE: APPLY & EOI RESULT (owner: Dung)
->>>>>>> 7a0cc3f (part 2 progress):Project part 2/styles/style.css
    ========================================================================== */
 .page-apply {
   --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
@@ -679,10 +670,6 @@ a[target="_blank"]::after {
   color: var(--color-action);
 }
 
-<<<<<<< HEAD:Part2Part2Part2/styles/style.css
-/* Radios and checkboxes: large click area, wrapped in their label. */
-=======
->>>>>>> 7a0cc3f (part 2 progress):Project part 2/styles/style.css
 .page-apply .apply-choices {
   display: flex;
   flex-wrap: wrap;
@@ -712,59 +699,12 @@ a[target="_blank"]::after {
   gap: var(--space-3);
 }
 
-<<<<<<< HEAD:Part2Part2Part2/styles/style.css
-/* ---------- Part 2: process_eoi.php results ----------
-   The boxes themselves use .msg / .msg--error / .msg--success from Section 13. */
-.page-apply .apply-errors h1,
-.page-apply .apply-confirm h1 {
-  margin-top: 0;
-  font-size: var(--text-xl);
-}
-
-.page-apply .apply-errors li {
-  margin-bottom: var(--space-1);
-}
-
-.page-apply .apply-confirm__number {
-  font-size: var(--text-lg);
-}
-
-/* The EOInumber in large text so the applicant can note it down. */
-.page-apply .apply-confirm__number strong {
-  display: inline-block;
-  margin-left: var(--space-2);
-  font-size: var(--text-3xl);
-  color: var(--color-primary-dark);
-}
-
-/* Summary: label and value side by side; long emails wrap on phones. */
-.page-apply .apply-confirm__summary {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-1) var(--space-4);
-  max-width: 40rem;
-}
-
-.page-apply .apply-confirm__summary dt {
-  font-weight: 700;
-}
-
-.page-apply .apply-confirm__summary dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-/* ==========================================================================
-   SECTION 10 - PAGE: ABOUT (owner: Quan) - intentionally left for the other team member
-   ========================================================================== */
-=======
 /* Server-side validation summary and EOI confirmation styles */
 .page-apply .apply-errors h2 {
   margin-top: 0;
   font-size: var(--text-lg);
   color: var(--color-error);
 }
->>>>>>> 7a0cc3f (part 2 progress):Project part 2/styles/style.css
 
 .page-apply .apply-errors ul {
   margin: var(--space-2) 0 0 0;
