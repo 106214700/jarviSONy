@@ -1,423 +1,305 @@
 <?php
 /*
- * process_eoi.php | Pham Tran Quoc Dung | Server-side validation, sanitising, automatic eoi table creation and EOI insertion
+ * process_eoi.php | owner: Dung | Jira P2-05 / P2-06
+ * Receives the apply.php form, validates every field on the server,
+ * stores a valid application in the eoi table and shows the EOInumber.
+ *
+ * Flow:  1 guard -> 2 read -> 3 validate (collect EVERY error) -> 4 database checks
+ *        -> 5 error page  OR  6 sanitise -> 7 insert -> 8 confirmation
+ *
+ * Note: functions.php sets mysqli_report(MYSQLI_REPORT_OFF), so mysqli functions
+ * return false on failure (no exceptions). Every database step is checked.
  */
+require_once __DIR__ . '/functions.php';   // Vinh: db_connect(), e(), clean_input(), redirect()
 
-require_once __DIR__ . '/functions.php';
-
-// 1. GUARD: block direct URL access or non-POST requests without expected form fields.
+/* ---------- 1. GUARD: block direct URL access ----------
+ * Opening process_eoi.php in the browser is a GET request with no form data,
+ * so we send the visitor to the form. redirect() calls exit, so nothing below runs. */
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !isset($_POST['job_ref'])) {
     redirect('apply.php');
 }
 
-// 2. READ: extract raw trimmed values (stripslashes applied, HTML NOT escaped yet so lengths/patterns are accurate).
-$read_post_str = static function (string $key): string {
-    if (!isset($_POST[$key]) || !is_string($_POST[$key])) {
-        return '';
-    }
-    return trim(stripslashes($_POST[$key]));
-};
+/* ---------- Allowed values (whitelists) ---------- */
+const EOI_GENDERS = ['female', 'male', 'non-binary', 'not-stated'];
+const EOI_STATES  = ['VIC', 'NSW', 'QLD', 'NT', 'WA', 'SA', 'TAS', 'ACT'];
+const EOI_SKILLS  = ['html', 'css', 'accessibility', 'responsive', 'git', 'wireframing', 'research', 'writing'];
 
-$str_chars = static function (string $text): int {
-    return function_exists('mb_strlen') ? mb_strlen($text, 'UTF-8') : strlen($text);
-};
+/* First digit(s) a postcode may start with in each state (rule I).
+ * ACT accepts 0 or 2 (02xx and 26xx-29xx), as agreed in the guide. */
+const EOI_POSTCODE_START = [
+    'VIC' => '/^[38]/', 'NSW' => '/^[12]/', 'QLD' => '/^[49]/', 'NT' => '/^0[89]/',
+    'WA'  => '/^6/',    'SA'  => '/^5/',    'TAS' => '/^7/',    'ACT' => '/^[02]/',
+];
 
-$raw_job_ref      = $read_post_str('job_ref');
-$raw_first_name   = $read_post_str('first_name');
-$raw_last_name    = $read_post_str('last_name');
-$raw_dob          = $read_post_str('dob');
-$raw_gender       = $read_post_str('gender');
-$raw_street       = $read_post_str('street');
-$raw_suburb       = $read_post_str('suburb');
-$raw_state        = $read_post_str('state');
-$raw_postcode     = $read_post_str('postcode');
-$raw_email        = $read_post_str('email');
-$raw_phone        = $read_post_str('phone');
-$raw_other_skills = $read_post_str('other_skills');
-$raw_skills       = (isset($_POST['skills']) && is_array($_POST['skills'])) ? $_POST['skills'] : [];
+/* Same DDL as the eoi block of pedapigogy.sql, with IF NOT EXISTS (brief: create the table in code). */
+const EOI_CREATE_SQL = "CREATE TABLE IF NOT EXISTS eoi (
+  EOInumber INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  job_ref VARCHAR(5) NOT NULL,
+  first_name VARCHAR(20) NOT NULL, last_name VARCHAR(20) NOT NULL,
+  dob DATE NOT NULL,
+  gender ENUM('female','male','non-binary','not-stated') NOT NULL,
+  street VARCHAR(255) NOT NULL, suburb VARCHAR(255) NOT NULL,
+  state ENUM('VIC','NSW','QLD','NT','WA','SA','TAS','ACT') NOT NULL,
+  postcode CHAR(4) NOT NULL,
+  email VARCHAR(320) NOT NULL, phone VARCHAR(12) NOT NULL,
+  skill_html TINYINT(1) NOT NULL DEFAULT 0, skill_css TINYINT(1) NOT NULL DEFAULT 0,
+  skill_accessibility TINYINT(1) NOT NULL DEFAULT 0, skill_responsive TINYINT(1) NOT NULL DEFAULT 0,
+  skill_git TINYINT(1) NOT NULL DEFAULT 0, skill_wireframing TINYINT(1) NOT NULL DEFAULT 0,
+  skill_research TINYINT(1) NOT NULL DEFAULT 0, skill_writing TINYINT(1) NOT NULL DEFAULT 0,
+  other_skills TEXT NULL,
+  status ENUM('New','Current','Final') NOT NULL DEFAULT 'New',
+  submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
-$page_title       = 'Application result';
-$body_class       = 'page-apply';
-$active_page      = 'apply';
-$meta_description = 'Expression of Interest submission outcome at Pedapigogy Learn.';
-
-// Connect to MySQL so we can verify job_ref against the jobs table and insert valid applications.
-$conn = db_connect();
-if (!$conn) {
+/* Shows a page with a heading and a list of messages, then stops the script.
+ * Used for validation errors and for database problems (never the raw DB error). */
+function eoi_show_problem_page(string $heading, array $messages): void
+{
+    $page_title  = 'Application not sent';
+    $body_class  = 'page-apply';
+    $active_page = 'apply';
     include __DIR__ . '/header.inc';
-    echo '        <div class="container">' . "\n";
-    echo '            <h1>Application unavailable</h1>' . "\n";
-    echo '            <div class="msg msg--error" role="alert">' . "\n";
-    echo '                <p>Sorry, we could not process your application right now. Please try again shortly.</p>' . "\n";
-    echo '            </div>' . "\n";
-    echo '            <p><a class="btn" href="apply.php">Back to the form</a></p>' . "\n";
-    echo '        </div>' . "\n";
+    echo '    <div class="container">', "\n";
+    echo '      <div class="msg msg--error apply-errors" role="alert">', "\n";
+    echo '        <h1>', e($heading), '</h1>', "\n";
+    echo '        <ul>', "\n";
+    foreach ($messages as $message) {
+        echo '          <li>', e($message), '</li>', "\n";
+    }
+    echo '        </ul>', "\n";
+    echo '      </div>', "\n";
+    echo '      <p><a class="btn" href="apply.php">Back to the form</a></p>', "\n";
+    echo '    </div>', "\n";
     include __DIR__ . '/footer.inc';
-    exit;
+    exit;   // without exit, the insert below would still run
 }
 
-// 3. VALIDATE: check every rule A to N on raw values and collect ALL error messages.
+/* Database failure: log the real error for the team, show a friendly message, stop. */
+function eoi_database_failed($conn, string $step): void
+{
+    error_log('process_eoi.php ' . $step . ' failed: ' . ($conn ? mysqli_error($conn) : 'no connection'));
+    if ($conn) {
+        mysqli_close($conn);
+    }
+    eoi_show_problem_page('Sorry, something went wrong',
+        ['We could not save your application right now. Please try again later.']);
+}
+
+/* ---------- 2. READ ----------
+ * $posted = the value exactly as sent ("" if missing or not text).
+ * $raw    = trimmed, slashes removed: this is what we VALIDATE (lengths, patterns).
+ * Later, clean_input($posted) gives the escaped value we STORE (decision D08). */
+$text_fields = ['job_ref', 'first_name', 'last_name', 'dob', 'gender', 'street', 'suburb',
+                'state', 'postcode', 'email', 'phone', 'other_skills'];
+$posted = [];
+$raw    = [];
+foreach ($text_fields as $field) {
+    $value = $_POST[$field] ?? '';           // ?? avoids "undefined array key" when a field is missing
+    if (!is_string($value)) {               // someone posted an array, e.g. first_name[]=x
+        $value = '';
+    }
+    $posted[$field] = $value;
+    $raw[$field]    = trim(stripslashes($value));
+}
+
+// No box ticked = "skills" is not posted at all, so default to an empty list.
+$skills = $_POST['skills'] ?? [];
+if (!is_array($skills)) {
+    $skills = [$skills];
+}
+
+/* ---------- 3. VALIDATE: check every rule, collect every message ---------- */
 $errors = [];
 
-// Rule A: job_ref format (5 alphanumeric characters) and existence in jobs table.
-$job_ref_format_ok = (preg_match('/^[A-Za-z0-9]{5}$/', $raw_job_ref) === 1);
+// A. job_ref: exactly 5 letters/digits (existence in jobs is checked in step 4)
+$job_ref_format_ok = preg_match('/^[A-Za-z0-9]{5}$/', $raw['job_ref']) === 1;
 if (!$job_ref_format_ok) {
     $errors[] = 'Job reference must be 5 letters or digits that match an open job (for example LL101).';
+}
+
+// B, C. names: 1 to 20 letters only
+if (preg_match('/^[A-Za-z]{1,20}$/', $raw['first_name']) !== 1) {
+    $errors[] = 'First name must be 1 to 20 letters.';
+}
+if (preg_match('/^[A-Za-z]{1,20}$/', $raw['last_name']) !== 1) {
+    $errors[] = 'Last name must be 1 to 20 letters.';
+}
+
+// D. dob: dd/mm/yyyy, a real date, not in the future, age 15 to 80 (team rule)
+$dob_for_db = null;
+if (preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $raw['dob'], $parts) !== 1) {
+    $errors[] = 'Date of birth must be a real date in dd/mm/yyyy format.';
 } else {
-    $raw_job_ref = strtoupper($raw_job_ref);
-    $job_stmt    = mysqli_prepare($conn, 'SELECT job_ref FROM jobs WHERE job_ref = ?');
-    if (!$job_stmt) {
-        error_log('Job check prepare failed: ' . mysqli_error($conn));
-        mysqli_close($conn);
-        include __DIR__ . '/header.inc';
-        echo '        <div class="container">' . "\n";
-        echo '            <h1>Application unavailable</h1>' . "\n";
-        echo '            <div class="msg msg--error" role="alert">' . "\n";
-        echo '                <p>Sorry, we could not verify open job positions right now. Please try again later.</p>' . "\n";
-        echo '            </div>' . "\n";
-        echo '            <p><a class="btn" href="apply.php">Back to the form</a></p>' . "\n";
-        echo '        </div>' . "\n";
-        include __DIR__ . '/footer.inc';
-        exit;
-    }
-
-    mysqli_stmt_bind_param($job_stmt, 's', $raw_job_ref);
-    mysqli_stmt_execute($job_stmt);
-    $job_res   = mysqli_stmt_get_result($job_stmt);
-    $job_match = $job_res ? mysqli_fetch_assoc($job_res) : null;
-    mysqli_stmt_close($job_stmt);
-
-    if (!$job_match) {
-        $errors[] = 'Unknown job reference "' . $raw_job_ref . '". Please use an open job reference from the Jobs page (for example LL101).';
-    }
-}
-
-// Rule B: first_name (1 to 20 English letters).
-if (preg_match('/^[A-Za-z]{1,20}$/', $raw_first_name) !== 1) {
-    $errors[] = 'First name must be 1 to 20 letters (no spaces, digits or symbols).';
-}
-
-// Rule C: last_name (1 to 20 English letters).
-if (preg_match('/^[A-Za-z]{1,20}$/', $raw_last_name) !== 1) {
-    $errors[] = 'Last name must be 1 to 20 letters (no spaces, digits or symbols).';
-}
-
-// Rule D: dob (dd/mm/yyyy, real calendar date, not in the future, age 15 to 80).
-$iso_dob = '';
-if (preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $raw_dob, $dob_parts) !== 1) {
-    $errors[] = 'Date of birth must be a real date in dd/mm/yyyy format (for example 25/12/2000).';
-} else {
-    $day   = (int)$dob_parts[1];
-    $month = (int)$dob_parts[2];
-    $year  = (int)$dob_parts[3];
-
-    if (!checkdate($month, $day, $year)) {
-        $errors[] = 'Date of birth is not a valid calendar date.';
+    $day   = (int) $parts[1];
+    $month = (int) $parts[2];
+    $year  = (int) $parts[3];
+    if (!checkdate($month, $day, $year)) {              // note the order: month, day, year
+        $errors[] = 'Date of birth must be a real date in dd/mm/yyyy format.';
     } else {
-        $iso_dob = sprintf('%04d-%02d-%02d', $year, $month, $day);
-        $dob_dt  = DateTimeImmutable::createFromFormat('!Y-m-d', $iso_dob);
-        $today   = new DateTimeImmutable('today');
-
-        if (!$dob_dt || $dob_dt > $today) {
+        $dob   = new DateTime(sprintf('%04d-%02d-%02d', $year, $month, $day));
+        $today = new DateTime('today');
+        if ($dob > $today) {
             $errors[] = 'Date of birth cannot be in the future.';
         } else {
-            $age = $dob_dt->diff($today)->y;
+            $age = $dob->diff($today)->y;               // full years between dob and today
             if ($age < 15 || $age > 80) {
-                $errors[] = 'Applicant age must be between 15 and 80 years.';
+                $errors[] = 'Applicants must be between 15 and 80 years old.';
+            } else {
+                $dob_for_db = $dob->format('Y-m-d');    // MySQL DATE format
             }
         }
     }
 }
 
-// Rule E: gender (strict whitelist matching Part 1 radio values).
-$allowed_genders = ['female', 'male', 'non-binary', 'not-stated'];
-if (!in_array($raw_gender, $allowed_genders, true)) {
+// E. gender: one of the radio values (strict = exact string match)
+if (!in_array($raw['gender'], EOI_GENDERS, true)) {
     $errors[] = 'Please choose a gender option.';
 }
 
-// Rule F: street (1 to 40 characters on raw input).
-$street_len = $str_chars($raw_street);
-if ($street_len < 1 || $street_len > 40) {
+// F, G. street and suburb: 1 to 40 characters (mb_strlen counts each letter once, even accented)
+if ($raw['street'] === '' || mb_strlen($raw['street']) > 40) {
     $errors[] = 'Street address must be 1 to 40 characters.';
 }
-
-// Rule G: suburb (1 to 40 characters on raw input).
-$suburb_len = $str_chars($raw_suburb);
-if ($suburb_len < 1 || $suburb_len > 40) {
+if ($raw['suburb'] === '' || mb_strlen($raw['suburb']) > 40) {
     $errors[] = 'Suburb or town must be 1 to 40 characters.';
 }
 
-// Rule H & I: state whitelist and 4-digit postcode matching Australian state ranges.
-$state_prefixes = [
-    'VIC' => ['3', '8'],
-    'NSW' => ['1', '2'],
-    'QLD' => ['4', '9'],
-    'NT'  => ['0'],
-    'WA'  => ['6'],
-    'SA'  => ['5'],
-    'TAS' => ['7'],
-    'ACT' => ['0', '2'],
-];
-
-$state_valid = array_key_exists($raw_state, $state_prefixes);
-if (!$state_valid) {
+// H. state
+$state_ok = in_array($raw['state'], EOI_STATES, true);
+if (!$state_ok) {
     $errors[] = 'Please choose a state.';
 }
 
-if (preg_match('/^[0-9]{4}$/', $raw_postcode) !== 1) {
+// I. postcode: 4 digits, and must match the state
+if (preg_match('/^[0-9]{4}$/', $raw['postcode']) !== 1) {
     $errors[] = 'Postcode must be exactly 4 digits.';
-} elseif ($state_valid && !in_array($raw_postcode[0], $state_prefixes[$raw_state], true)) {
-    $errors[] = 'Postcode ' . $raw_postcode . ' does not match the selected state (' . $raw_state . ').';
+} elseif ($state_ok && preg_match(EOI_POSTCODE_START[$raw['state']], $raw['postcode']) !== 1) {
+    $errors[] = 'Postcode ' . $raw['postcode'] . ' does not match the state ' . $raw['state'] . '.';
 }
 
-// Rule J: email format and length <= 254.
-$email_len = $str_chars($raw_email);
-if ($raw_email === '' || $email_len > 254 || filter_var($raw_email, FILTER_VALIDATE_EMAIL) === false) {
-    $errors[] = 'Please enter a valid email address (up to 254 characters).';
+// J. email
+if (strlen($raw['email']) > 254 || filter_var($raw['email'], FILTER_VALIDATE_EMAIL) === false) {
+    $errors[] = 'Please enter a valid email address.';
 }
 
-// Rule K: phone (8 to 12 digits).
-if (preg_match('/^[0-9]{8,12}$/', $raw_phone) !== 1) {
-    $errors[] = 'Phone must be 8 to 12 digits with no spaces or symbols.';
+// K. phone: 8 to 12 digits
+if (preg_match('/^[0-9]{8,12}$/', $raw['phone']) !== 1) {
+    $errors[] = 'Phone number must be 8 to 12 digits.';
 }
 
-// Rule L: skills[] (at least one ticked, and every value in the allowed list).
-$skill_labels = [
-    'html'          => 'HTML5 and semantic markup',
-    'css'           => 'CSS3 layout (Flexbox and Grid)',
-    'accessibility' => 'Accessibility (WCAG 2.2)',
-    'responsive'    => 'Responsive design',
-    'git'           => 'Git and GitHub',
-    'wireframing'   => 'Wireframing and prototyping',
-    'research'      => 'User research and usability testing',
-    'writing'       => 'Clear written communication',
-];
-$allowed_skills = array_keys($skill_labels);
-
-if (count($raw_skills) === 0) {
-    $errors[] = 'Please tick at least one skill.';
-} else {
-    foreach ($raw_skills as $chosen_skill) {
-        if (!is_string($chosen_skill) || !in_array($chosen_skill, $allowed_skills, true)) {
-            $errors[] = 'One or more selected skills are not recognised.';
-            break;
-        }
+// L. skills: at least one, and every value must be in the allowed list
+$chosen_skills = [];
+foreach ($skills as $skill) {
+    if (is_string($skill) && in_array($skill, EOI_SKILLS, true)) {
+        $chosen_skills[] = $skill;
+    } else {
+        $errors[] = 'One of the selected skills is not valid.';
+        break;
     }
 }
+if (count($chosen_skills) === 0) {
+    $errors[] = 'Please tick at least one skill.';
+}
 
-// Rule M: other_skills (optional, at most 1000 characters).
-if ($str_chars($raw_other_skills) > 1000) {
+// M. other_skills: optional, at most 1000 characters
+if (mb_strlen($raw['other_skills']) > 1000) {
     $errors[] = 'Other skills must be 1000 characters or fewer.';
 }
 
-// Rule N: status is never read from the form; the database default 'New' applies.
+// N. status is never read from the form: the table default 'New' is used.
 
-// 4. IF ERRORS: show all messages in one accessible summary box and stop before touching the database.
+/* ---------- 4. DATABASE: connect, create the table if missing, check job_ref ----------
+ * We connect before showing errors so "unknown job" appears in the same list. */
+$conn = db_connect();
+if ($conn === false) {
+    eoi_database_failed(false, 'connect');
+}
+
+if (!mysqli_query($conn, EOI_CREATE_SQL)) {          // does nothing if the table already exists
+    eoi_database_failed($conn, 'create table');
+}
+
+// A (part 2). The job reference must exist in the jobs table (prepared statement).
+if ($job_ref_format_ok) {
+    $stmt = mysqli_prepare($conn, 'SELECT job_ref FROM jobs WHERE job_ref = ?');
+    if (!$stmt) {
+        eoi_database_failed($conn, 'prepare job check');
+    }
+    mysqli_stmt_bind_param($stmt, 's', $raw['job_ref']);
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_store_result($stmt);
+    if (mysqli_stmt_num_rows($stmt) === 0) {
+        $errors[] = 'Job reference ' . $raw['job_ref'] . ' does not match an open job.';
+    }
+    mysqli_stmt_close($stmt);
+}
+
+/* ---------- 5. ERRORS: show them all and stop (nothing is inserted) ---------- */
 if (count($errors) > 0) {
     mysqli_close($conn);
-    $back_href = $job_ref_format_ok ? ('apply.php?job=' . urlencode($raw_job_ref)) : 'apply.php';
-    $page_title = 'Please check your application';
-
-    include __DIR__ . '/header.inc';
-?>
-        <div class="container">
-            <h1>Please check your application</h1>
-            <div class="msg msg--error apply-errors" role="alert">
-                <h2>We found <?php echo (int)count($errors); ?> <?php echo (count($errors) === 1) ? 'issue' : 'issues'; ?> with your submission:</h2>
-                <ul>
-<?php foreach ($errors as $err_msg): ?>
-                    <li><?php echo e($err_msg); ?></li>
-<?php endforeach; ?>
-                </ul>
-            </div>
-            <p><a class="btn" href="<?php echo e($back_href); ?>">Back to the form</a></p>
-        </div>
-<?php
-    include __DIR__ . '/footer.inc';
-    exit;
+    eoi_show_problem_page('Please fix the following and send your application again', $errors);
 }
 
-// 5. SANITISE: escape every validated text value with clean_input() prior to storage (Contract D08).
-$clean_job_ref      = clean_input($raw_job_ref);
-$clean_first_name   = clean_input($raw_first_name);
-$clean_last_name    = clean_input($raw_last_name);
-$clean_gender       = clean_input($raw_gender);
-$clean_street       = clean_input($raw_street);
-$clean_suburb       = clean_input($raw_suburb);
-$clean_state        = clean_input($raw_state);
-$clean_postcode     = clean_input($raw_postcode);
-$clean_email        = clean_input($raw_email);
-$clean_phone        = clean_input($raw_phone);
-$clean_other_skills = ($raw_other_skills === '') ? null : clean_input($raw_other_skills);
+/* ---------- 6. SANITISE for storage: trim + stripslashes + htmlspecialchars ---------- */
+$clean = [];
+foreach ($text_fields as $field) {
+    $clean[$field] = clean_input($posted[$field]);
+}
+$job_ref_db      = strtoupper($clean['job_ref']);                                     // ll101 -> LL101
+$other_skills_db = ($clean['other_skills'] === '') ? null : $clean['other_skills'];  // empty -> NULL
 
-$skill_html          = in_array('html', $raw_skills, true) ? 1 : 0;
-$skill_css           = in_array('css', $raw_skills, true) ? 1 : 0;
-$skill_accessibility = in_array('accessibility', $raw_skills, true) ? 1 : 0;
-$skill_responsive    = in_array('responsive', $raw_skills, true) ? 1 : 0;
-$skill_git           = in_array('git', $raw_skills, true) ? 1 : 0;
-$skill_wireframing   = in_array('wireframing', $raw_skills, true) ? 1 : 0;
-$skill_research      = in_array('research', $raw_skills, true) ? 1 : 0;
-$skill_writing       = in_array('writing', $raw_skills, true) ? 1 : 0;
-
-// 6. CREATE TABLE IF NOT EXISTS: identical column definitions and types to pedapigogy.sql.
-$create_eoi_sql = "CREATE TABLE IF NOT EXISTS eoi (
-    EOInumber           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    job_ref             VARCHAR(5)   NOT NULL,
-    first_name          VARCHAR(20)  NOT NULL,
-    last_name           VARCHAR(20)  NOT NULL,
-    dob                 DATE         NOT NULL,
-    gender              ENUM('female','male','non-binary','not-stated') NOT NULL,
-    street              VARCHAR(255) NOT NULL,
-    suburb              VARCHAR(255) NOT NULL,
-    state               ENUM('VIC','NSW','QLD','NT','WA','SA','TAS','ACT') NOT NULL,
-    postcode            CHAR(4)      NOT NULL,
-    email               VARCHAR(320) NOT NULL,
-    phone               VARCHAR(12)  NOT NULL,
-    skill_html          TINYINT(1)   NOT NULL DEFAULT 0,
-    skill_css           TINYINT(1)   NOT NULL DEFAULT 0,
-    skill_accessibility TINYINT(1)   NOT NULL DEFAULT 0,
-    skill_responsive    TINYINT(1)   NOT NULL DEFAULT 0,
-    skill_git           TINYINT(1)   NOT NULL DEFAULT 0,
-    skill_wireframing   TINYINT(1)   NOT NULL DEFAULT 0,
-    skill_research      TINYINT(1)   NOT NULL DEFAULT 0,
-    skill_writing       TINYINT(1)   NOT NULL DEFAULT 0,
-    other_skills        TEXT         NULL,
-    status              ENUM('New','Current','Final') NOT NULL DEFAULT 'New',
-    submitted_at        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
-
-if (!mysqli_query($conn, $create_eoi_sql)) {
-    error_log('CREATE TABLE eoi failed: ' . mysqli_error($conn));
-    mysqli_close($conn);
-    include __DIR__ . '/header.inc';
-    echo '        <div class="container">' . "\n";
-    echo '            <h1>Application unavailable</h1>' . "\n";
-    echo '            <div class="msg msg--error" role="alert">' . "\n";
-    echo '                <p>Sorry, we could not save your application right now. Please try again later.</p>' . "\n";
-    echo '            </div>' . "\n";
-    echo '            <p><a class="btn" href="apply.php">Back to the form</a></p>' . "\n";
-    echo '        </div>' . "\n";
-    include __DIR__ . '/footer.inc';
-    exit;
+// One 0/1 value per skill column.
+$skill_flags = [];
+foreach (EOI_SKILLS as $skill) {
+    $skill_flags[$skill] = in_array($skill, $chosen_skills, true) ? 1 : 0;
 }
 
-// 7. INSERT: 20 placeholders -> 11 strings, 8 skill integers, 1 nullable string ('sssssssssssiiiiiiiis').
-$insert_sql = 'INSERT INTO eoi (
-    job_ref, first_name, last_name, dob, gender, street, suburb, state, postcode, email, phone,
-    skill_html, skill_css, skill_accessibility, skill_responsive,
-    skill_git, skill_wireframing, skill_research, skill_writing,
-    other_skills
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-
-$ins_stmt = mysqli_prepare($conn, $insert_sql);
-if (!$ins_stmt) {
-    error_log('EOI insert prepare failed: ' . mysqli_error($conn));
-    mysqli_close($conn);
-    include __DIR__ . '/header.inc';
-    echo '        <div class="container">' . "\n";
-    echo '            <h1>Application unavailable</h1>' . "\n";
-    echo '            <div class="msg msg--error" role="alert">' . "\n";
-    echo '                <p>Sorry, we could not record your application right now. Please try again later.</p>' . "\n";
-    echo '            </div>' . "\n";
-    echo '            <p><a class="btn" href="apply.php">Back to the form</a></p>' . "\n";
-    echo '        </div>' . "\n";
-    include __DIR__ . '/footer.inc';
-    exit;
+/* ---------- 7. INSERT (prepared: 20 placeholders, 20 type letters) ----------
+ * Types: 11 x s (job_ref ... phone), 8 x i (skills), 1 x s (other_skills).
+ * status, EOInumber and submitted_at are left out: the table fills them in. */
+$sql = 'INSERT INTO eoi
+          (job_ref, first_name, last_name, dob, gender, street, suburb, state, postcode, email, phone,
+           skill_html, skill_css, skill_accessibility, skill_responsive,
+           skill_git, skill_wireframing, skill_research, skill_writing, other_skills)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?)';
+$stmt = mysqli_prepare($conn, $sql);
+if (!$stmt) {
+    eoi_database_failed($conn, 'prepare insert');
+}
+mysqli_stmt_bind_param($stmt, 'sssssssssssiiiiiiiis',
+    $job_ref_db, $clean['first_name'], $clean['last_name'], $dob_for_db, $clean['gender'],
+    $clean['street'], $clean['suburb'], $clean['state'], $clean['postcode'], $clean['email'], $clean['phone'],
+    $skill_flags['html'], $skill_flags['css'], $skill_flags['accessibility'], $skill_flags['responsive'],
+    $skill_flags['git'], $skill_flags['wireframing'], $skill_flags['research'], $skill_flags['writing'],
+    $other_skills_db);
+if (!mysqli_stmt_execute($stmt)) {
+    eoi_database_failed($conn, 'insert');
 }
 
-mysqli_stmt_bind_param(
-    $ins_stmt,
-    'sssssssssssiiiiiiiis',
-    $clean_job_ref,
-    $clean_first_name,
-    $clean_last_name,
-    $iso_dob,
-    $clean_gender,
-    $clean_street,
-    $clean_suburb,
-    $clean_state,
-    $clean_postcode,
-    $clean_email,
-    $clean_phone,
-    $skill_html,
-    $skill_css,
-    $skill_accessibility,
-    $skill_responsive,
-    $skill_git,
-    $skill_wireframing,
-    $skill_research,
-    $skill_writing,
-    $clean_other_skills
-);
-
-if (!mysqli_stmt_execute($ins_stmt)) {
-    error_log('EOI insert execute failed: ' . mysqli_stmt_error($ins_stmt));
-    mysqli_stmt_close($ins_stmt);
-    mysqli_close($conn);
-    include __DIR__ . '/header.inc';
-    echo '        <div class="container">' . "\n";
-    echo '            <h1>Application unavailable</h1>' . "\n";
-    echo '            <div class="msg msg--error" role="alert">' . "\n";
-    echo '                <p>Sorry, we could not save your application right now. Please try again later.</p>' . "\n";
-    echo '            </div>' . "\n";
-    echo '            <p><a class="btn" href="apply.php">Back to the form</a></p>' . "\n";
-    echo '        </div>' . "\n";
-    include __DIR__ . '/footer.inc';
-    exit;
-}
-
-// 8. DONE: read generated EOInumber immediately on the same connection and display confirmation.
-$eoi_number = mysqli_insert_id($conn);
-mysqli_stmt_close($ins_stmt);
+$eoi_number = mysqli_insert_id($conn);   // the AUTO_INCREMENT value just created, same connection
+mysqli_stmt_close($stmt);
 mysqli_close($conn);
 
-$selected_skill_names = [];
-foreach ($raw_skills as $sk_key) {
-    if (isset($skill_labels[$sk_key])) {
-        $selected_skill_names[] = $skill_labels[$sk_key];
-    }
-}
-
-$page_title = 'Application received';
+/* ---------- 8. CONFIRMATION ---------- */
+$page_title  = 'Application received';
+$body_class  = 'page-apply';
+$active_page = 'apply';
 include __DIR__ . '/header.inc';
 ?>
-        <div class="container">
-            <h1>Application received</h1>
-            <div class="msg msg--success apply-confirm" role="status">
-                <p class="apply-confirm__lead">Thank you, <strong><?php echo e($clean_first_name); ?></strong>. Your Expression of Interest has been recorded.</p>
-                <p class="apply-confirm__number">Your EOI number is: <strong><?php echo (int)$eoi_number; ?></strong></p>
-                <p>Please keep this EOI number for your records. Your application status starts as <strong>New</strong>.</p>
-            </div>
-
-            <section class="apply-summary" aria-labelledby="summary-heading">
-                <h2 id="summary-heading">Submitted summary</h2>
-                <dl class="apply-summary__list">
-                    <dt>EOI number</dt>
-                    <dd><?php echo (int)$eoi_number; ?></dd>
-                    <dt>Job reference</dt>
-                    <dd><?php echo e($clean_job_ref); ?></dd>
-                    <dt>Applicant</dt>
-                    <dd><?php echo e($clean_first_name . ' ' . $clean_last_name); ?></dd>
-                    <dt>Date of birth</dt>
-                    <dd><?php echo e($raw_dob); ?></dd>
-                    <dt>Address</dt>
-                    <dd><?php echo e($clean_street . ', ' . $clean_suburb . ', ' . $clean_state . ' ' . $clean_postcode); ?></dd>
-                    <dt>Email</dt>
-                    <dd><?php echo e($clean_email); ?></dd>
-                    <dt>Phone</dt>
-                    <dd><?php echo e($clean_phone); ?></dd>
-                    <dt>Skills</dt>
-                    <dd><?php echo e(implode(', ', $selected_skill_names)); ?></dd>
-<?php if ($clean_other_skills !== null): ?>
-                    <dt>Other skills</dt>
-                    <dd><?php echo e($clean_other_skills); ?></dd>
-<?php endif; ?>
-                </dl>
-            </section>
-
-            <p class="apply-actions">
-                <a class="btn" href="jobs.php">Browse more jobs</a>
-                <a class="btn" href="index.php">Return to Home</a>
-            </p>
-        </div>
+    <div class="container">
+      <div class="msg msg--success apply-confirm" role="status">
+        <h1>Thank you, <?php echo e($clean['first_name']); ?>.</h1>
+        <p>Your application has been received. Please keep your Expression of Interest number:</p>
+        <p class="apply-confirm__number">EOI number <strong><?php echo e((string) $eoi_number); ?></strong></p>
+      </div>
+      <h2>Summary</h2>
+      <dl class="apply-confirm__summary">
+        <dt>Job reference</dt><dd><?php echo e($job_ref_db); ?></dd>
+        <dt>Name</dt><dd><?php echo e($clean['first_name'] . ' ' . $clean['last_name']); ?></dd>
+        <dt>Email</dt><dd><?php echo e($clean['email']); ?></dd>
+        <dt>Status</dt><dd>New</dd>
+      </dl>
+      <p>We use your details only to process your application.</p>
+      <p><a class="btn" href="jobs.php">Back to jobs</a> <a class="btn" href="index.php">Home</a></p>
+    </div>
 <?php include __DIR__ . '/footer.inc'; ?>

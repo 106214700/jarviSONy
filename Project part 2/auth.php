@@ -1,197 +1,138 @@
 <?php
 /*
- * auth.php | Bui The Vinh | Secure session handling, idle timeout, login lockout and logout helpers
+ * auth.php | owner: Vinh | sessions and login helpers (guide Part C2)
+ * Loaded by functions.php. Needs functions.php helpers at call time (redirect, db_connect).
  */
-
-// Block direct browser access to this helper file.
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     header('Location: index.php');
     exit;
 }
 
-/**
- * Start a PHP session with HttpOnly, SameSite=Lax and strict session ID mode.
- * Safe to call multiple times in the same request.
- */
-function start_secure_session(): void
-{
-    if (session_status() === PHP_SESSION_NONE) {
-        ini_set('session.use_strict_mode', '1');
-        ini_set('session.use_only_cookies', '1');
+const MAX_LOGIN_ATTEMPTS = 3;     // wrong passwords before the account is locked
+const LOCK_MINUTES       = 5;     // how long the lock lasts
+const IDLE_TIMEOUT       = 1800;  // seconds of inactivity before the session expires (30 min)
 
-        $is_https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
-        session_set_cookie_params([
-            'lifetime' => 0,
-            'path'     => '/',
-            'domain'   => '',
-            'secure'   => $is_https,
-            'httponly' => true,
-            'samesite' => 'Lax',
-        ]);
-        session_start();
+/** session_start() with safe cookie settings. Safe to call many times. */
+function start_secure_session()
+{
+    if (session_status() !== PHP_SESSION_NONE || headers_sent()) {
+        return;
     }
+    ini_set('session.use_strict_mode', '1');      // refuse session ids the server did not create
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => '/',
+        'secure'   => !empty($_SERVER['HTTPS']),
+        'httponly' => true,                       // JavaScript cannot read the cookie
+        'samesite' => 'Lax',
+    ]);
+    session_start();
 }
 
-/**
- * Check whether the visitor has an active, non-expired manager session (30-minute idle timeout).
- * Does not start a session for anonymous visitors who have no session cookie.
- */
-function is_logged_in(): bool
+/** True when a valid, non-expired manager session exists. */
+function is_logged_in()
 {
-    if (session_status() === PHP_SESSION_NONE) {
-        $cookie_name = session_name();
-        if (empty($_COOKIE[$cookie_name])) {
-            return false;
-        }
-        start_secure_session();
-    }
-
-    if (empty($_SESSION['user_id'])) {
+    // Visitors without a session cookie cannot be logged in: do not create a session for them.
+    if (session_status() === PHP_SESSION_NONE && !isset($_COOKIE[session_name()])) {
         return false;
     }
-
-    // Enforce 30-minute (1800-second) idle timeout.
-    $now = time();
-    if (isset($_SESSION['last_activity']) && ($now - (int)$_SESSION['last_activity']) > 1800) {
-        $_SESSION = [];
-        if (ini_get('session.use_cookies')) {
-            $params = session_get_cookie_params();
-            setcookie(
-                session_name(),
-                '',
-                $now - 42000,
-                $params['path'],
-                $params['domain'],
-                $params['secure'],
-                $params['httponly']
-            );
-        }
-        session_destroy();
+    start_secure_session();
+    if (session_status() !== PHP_SESSION_ACTIVE || empty($_SESSION['user_id'])) {
         return false;
     }
-
-    $_SESSION['last_activity'] = $now;
+    if (isset($_SESSION['last_activity']) && time() - $_SESSION['last_activity'] > IDLE_TIMEOUT) {
+        do_logout_session();
+        return false;
+    }
+    $_SESSION['last_activity'] = time();
     return true;
 }
 
-/**
- * Guard a manager-only page: prevent browser caching and redirect unauthenticated visitors to login.php.
- * Must run at the very top of manage.php before any HTML output.
- */
-function require_login(): void
+/** Put this at the very top of every protected page, before any output. */
+function require_login()
 {
-    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-    header('Pragma: no-cache');
-
     if (!is_logged_in()) {
         redirect('login.php');
     }
 }
 
-/**
- * Destroy the current session completely, expire its cookie and redirect to login.php.
- */
-function do_logout(): void
+/** Empty the session and its cookie. */
+function do_logout_session()
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $p = session_get_cookie_params();
+            setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
+        }
+        session_destroy();
+    }
+}
+
+/** Log out and go back to the login page. */
+function do_logout()
 {
     start_secure_session();
-    $_SESSION = [];
-
-    if (ini_get('session.use_cookies')) {
-        $params = session_get_cookie_params();
-        setcookie(
-            session_name(),
-            '',
-            time() - 42000,
-            $params['path'],
-            $params['domain'],
-            $params['secure'],
-            $params['httponly']
-        );
-    }
-
-    session_destroy();
-    redirect('login.php');
+    do_logout_session();
+    redirect('login.php?msg=loggedout');
 }
 
 /**
- * Verify manager credentials with prepared statements and a 3-attempt / 5-minute DB-clock lockout.
- * Always returns the same generic error message for unknown user, wrong password or active lockout.
- *
- * @param mysqli $conn     Open database connection
- * @param string $username Raw submitted username
- * @param string $password Raw submitted password (never modified or trimmed)
- * @return array{ok: bool, error: string}
+ * Check a username and password.
+ * Returns true on success (session is created) or false. The caller shows ONE generic message
+ * for every failure, so an attacker cannot tell unknown user, wrong password and locked account apart.
  */
-function attempt_login($conn, string $username, string $password): array
+function attempt_login($conn, $username, $password)
 {
-    $generic_error = 'Invalid login or account temporarily locked.';
-
-    $clean_user = trim($username);
-    if ($clean_user === '' || $password === '' || !preg_match('/^[A-Za-z0-9_.-]{1,30}$/', $clean_user)) {
-        return ['ok' => false, 'error' => $generic_error];
-    }
-
-    // Compare locked_until against MySQL NOW() so PHP/MySQL timezone differences cannot skew the 5-minute window.
-    $sql = 'SELECT user_id, username, password_hash, failed_attempts,
-                   (locked_until IS NOT NULL AND locked_until > NOW()) AS is_locked,
-                   (locked_until IS NOT NULL AND locked_until <= NOW()) AS lock_expired
-            FROM users
-            WHERE username = ?';
-
+    $sql  = "SELECT user_id, username, password_hash, failed_attempts,
+                    (locked_until IS NOT NULL AND locked_until > NOW()) AS is_locked
+             FROM users WHERE username = ?";
     $stmt = mysqli_prepare($conn, $sql);
     if (!$stmt) {
-        error_log('Login prepare failed: ' . mysqli_error($conn));
-        return ['ok' => false, 'error' => 'Sorry, we could not complete sign-in right now. Please try again later.'];
+        error_log('login prepare failed: ' . mysqli_error($conn));
+        return false;
     }
-
-    mysqli_stmt_bind_param($stmt, 's', $clean_user);
+    mysqli_stmt_bind_param($stmt, 's', $username);
     mysqli_stmt_execute($stmt);
-    $result = mysqli_stmt_get_result($stmt);
-    $row    = $result ? mysqli_fetch_assoc($result) : null;
+    $res = mysqli_stmt_get_result($stmt);
+    $row = $res ? mysqli_fetch_assoc($res) : null;
     mysqli_stmt_close($stmt);
 
-    // Unknown user or currently locked account: refuse immediately with the same generic message.
-    if (!$row || (int)$row['is_locked'] === 1) {
-        return ['ok' => false, 'error' => $generic_error];
+    if (!$row) {
+        // Unknown user: still do a password check so the response time looks the same.
+        password_verify($password, '$2y$10$Z01ZYiU72g/Eg05c6Bc/Fe0C4dhterOmEYeF1yMRhG7MbWLOPwGPe');
+        return false;
+    }
+    if ((int)$row['is_locked'] === 1) {
+        return false;                                   // locked: do not even check the password
     }
 
     if (password_verify($password, $row['password_hash'])) {
-        // Reset lockout state on successful login.
-        $reset_stmt = mysqli_prepare($conn, 'UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE user_id = ?');
-        if ($reset_stmt) {
-            $uid = (int)$row['user_id'];
-            mysqli_stmt_bind_param($reset_stmt, 'i', $uid);
-            mysqli_stmt_execute($reset_stmt);
-            mysqli_stmt_close($reset_stmt);
-        }
+        $stmt = mysqli_prepare($conn, "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE user_id = ?");
+        mysqli_stmt_bind_param($stmt, 'i', $row['user_id']);
+        mysqli_stmt_execute($stmt);
+        mysqli_stmt_close($stmt);
 
         start_secure_session();
-        session_regenerate_id(true);
+        session_regenerate_id(true);                    // new id after login: stops session fixation
         $_SESSION['user_id']       = (int)$row['user_id'];
         $_SESSION['username']      = $row['username'];
         $_SESSION['login_time']    = time();
         $_SESSION['last_activity'] = time();
-
-        return ['ok' => true, 'error' => ''];
+        return true;
     }
 
-    // Wrong password: increment failed_attempts (starting fresh from 0 if a previous lock already expired).
-    $prior_attempts = ((int)$row['lock_expired'] === 1) ? 0 : (int)$row['failed_attempts'];
-    $new_attempts   = $prior_attempts + 1;
-    $uid            = (int)$row['user_id'];
-
-    if ($new_attempts >= 3) {
-        $upd_sql = 'UPDATE users SET failed_attempts = ?, locked_until = DATE_ADD(NOW(), INTERVAL 5 MINUTE) WHERE user_id = ?';
+    // Wrong password: count it, lock the account after MAX_LOGIN_ATTEMPTS.
+    $attempts = (int)$row['failed_attempts'] + 1;
+    if ($attempts >= MAX_LOGIN_ATTEMPTS) {
+        $stmt = mysqli_prepare($conn, "UPDATE users SET failed_attempts = 0,
+                 locked_until = DATE_ADD(NOW(), INTERVAL " . (int)LOCK_MINUTES . " MINUTE) WHERE user_id = ?");
+        mysqli_stmt_bind_param($stmt, 'i', $row['user_id']);
     } else {
-        $upd_sql = 'UPDATE users SET failed_attempts = ?, locked_until = NULL WHERE user_id = ?';
+        $stmt = mysqli_prepare($conn, "UPDATE users SET failed_attempts = ? WHERE user_id = ?");
+        mysqli_stmt_bind_param($stmt, 'ii', $attempts, $row['user_id']);
     }
-
-    $upd_stmt = mysqli_prepare($conn, $upd_sql);
-    if ($upd_stmt) {
-        mysqli_stmt_bind_param($upd_stmt, 'ii', $new_attempts, $uid);
-        mysqli_stmt_execute($upd_stmt);
-        mysqli_stmt_close($upd_stmt);
-    }
-
-    return ['ok' => false, 'error' => $generic_error];
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+    return false;
 }

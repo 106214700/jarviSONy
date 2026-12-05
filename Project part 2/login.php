@@ -1,72 +1,72 @@
 <?php
-/*
- * login.php | Bui The Vinh | Manager sign-in page with CSRF protection and brute-force lockout
- */
-
+// login.php | owner: Vinh | manager login (guide Part C2). Protects manage.php.
 require_once __DIR__ . '/functions.php';
 
-// Already-authenticated managers go straight to manage.php.
 if (is_logged_in()) {
-    redirect('manage.php');
+    redirect('manage.php');                       // already logged in
 }
+csrf_token();                                     // creates the session + token BEFORE any HTML is printed
 
-$login_error     = '';
-$posted_username = '';
+$page_title  = "Manager login";
+$body_class  = "page-login";
+$active_page = "login";
+
+$error    = '';
+$username = '';
+$notice   = (($_GET['msg'] ?? '') === 'loggedout') ? 'You have been logged out.' : '';
+// ONE message for every failure: unknown user, wrong password and locked account look the same.
+$generic  = 'Invalid login, or the account is temporarily locked. Please try again later.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
+    $username = trim((string)($_POST['username'] ?? ''));
+    $password = (string)($_POST['password'] ?? '');         // never trim or change a password
 
-    // Username is trimmed for convenience; password is NEVER altered before password_verify().
-    $posted_username = isset($_POST['username']) && is_string($_POST['username']) ? trim($_POST['username']) : '';
-    $posted_password = isset($_POST['password']) && is_string($_POST['password']) ? $_POST['password'] : '';
-
-    $conn = db_connect();
-    if (!$conn) {
-        $login_error = 'Sorry, we could not load the sign-in service right now. Please try again later.';
+    if ($username === '' || $password === '') {
+        $error = 'Please enter your username and password.';
+    } elseif (!preg_match('/^[A-Za-z0-9_.-]{1,30}$/', $username) || strlen($password) > 200) {
+        $error = $generic;                                   // not a possible username: do not even query
     } else {
-        $outcome = attempt_login($conn, $posted_username, $posted_password);
-        mysqli_close($conn);
-
-        if ($outcome['ok']) {
+        $conn = db_connect();
+        if (!$conn) {
+            $error = 'Sorry, the login service is not available right now. Please try again later.';
+        } elseif (attempt_login($conn, $username, $password)) {
+            mysqli_close($conn);
             redirect('manage.php');
+        } else {
+            $error = $generic;
         }
-        $login_error = $outcome['error'];
+        if ($conn) {
+            mysqli_close($conn);
+        }
     }
 }
 
-// Ensure the session and CSRF token exist before sending HTML headers.
-csrf_token();
-
-$page_title       = 'Manager login';
-$body_class       = 'page-login';
-$active_page      = '';
-$meta_description = 'HR manager sign-in portal for Pedapigogy Learn recruitment.';
-
 include __DIR__ . '/header.inc';
 ?>
-        <div class="container login-wrap">
+        <div class="container">
             <h1>Manager login</h1>
-            <p class="login-intro">Authorised recruitment staff only. Sign in to review and manage job applications.</p>
+            <p class="login-intro">This area is for Pedapigogy Learn HR managers only.</p>
 
-<?php if ($login_error !== ''): ?>
-            <div class="msg msg--error" role="alert">
-                <p><?php echo e($login_error); ?></p>
-            </div>
-<?php endif; ?>
+<?php if ($notice !== '') { ?>
+            <div class="msg msg--success" role="status"><?php echo e($notice); ?></div>
+<?php } ?>
+<?php if ($error !== '') { ?>
+            <div class="msg msg--error" role="alert"><?php echo e($error); ?></div>
+<?php } ?>
 
-            <form class="login-form" action="login.php" method="post" novalidate>
-                <?php echo csrf_field() . "\n"; ?>
-                <fieldset class="login-fieldset">
-                    <legend>Account credentials</legend>
-                    <div class="login-field">
-                        <label class="login-label" for="username">Username <span aria-hidden="true">*</span></label>
-                        <input type="text" id="username" name="username" value="<?php echo e($posted_username); ?>" autocomplete="username" aria-required="true">
-                    </div>
-                    <div class="login-field">
-                        <label class="login-label" for="password">Password <span aria-hidden="true">*</span></label>
-                        <input type="password" id="password" name="password" autocomplete="current-password" aria-required="true">
-                    </div>
-                </fieldset>
+            <form class="login-form" action="login.php" method="post">
+                <?php echo csrf_field(); ?>
+
+                <div class="login-field">
+                    <label for="username">Username</label>
+                    <input type="text" id="username" name="username" value="<?php echo e($username); ?>"
+                        autocomplete="username" maxlength="30">
+                </div>
+                <div class="login-field">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" autocomplete="current-password">
+                </div>
                 <div class="login-actions">
                     <button class="btn" type="submit">Log in</button>
                 </div>

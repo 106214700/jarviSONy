@@ -1,137 +1,104 @@
 <?php
 /*
- * functions.php | Bui The Vinh | Shared database, escaping, CSRF, redirect and navigation helpers
+ * functions.php | owner: Vinh | shared helpers for every page (guide Part A6)
+ * Pages do:  require_once __DIR__ . '/functions.php';  before including header.inc
  */
 
-// Block direct browser access to this helper file.
+// Opening this file directly in the browser does nothing useful: send the visitor home.
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     header('Location: index.php');
     exit;
 }
 
-// Return false from failed mysqli calls instead of throwing uncaught exceptions in PHP 8.1+.
+// mysqli returns false on errors (we check for it) instead of throwing exceptions (PHP 8.1+ default).
 mysqli_report(MYSQLI_REPORT_OFF);
 
-// Shared list of valid EOI statuses used by process_eoi.php and manage.php.
+// Shared list of allowed EOI statuses (Dung: default New; Quan: dropdown + whitelist).
 const STATUSES = ['New', 'Current', 'Final'];
 
 /**
- * Open a UTF-8 (utf8mb4) MySQL connection using settings.php.
- * Logs technical details to the server log and returns false on failure.
+ * Open a database connection using settings.php.
+ * Returns a mysqli connection, or false if the database is not available.
+ * The real error goes to the server log; pages show a friendly message.
  */
 function db_connect()
 {
-    require __DIR__ . '/settings.php';
-
+    require __DIR__ . '/settings.php';   // plain require: the variables are local to this function
     $conn = @mysqli_connect($host, $user, $pwd, $sql_db);
     if (!$conn) {
-        error_log('Database connection failed: ' . mysqli_connect_error());
+        error_log('DB connect failed: ' . mysqli_connect_error());
         return false;
     }
-
-    if (!mysqli_set_charset($conn, 'utf8mb4')) {
-        error_log('Failed to set utf8mb4 charset: ' . mysqli_error($conn));
-    }
-
+    mysqli_set_charset($conn, 'utf8mb4');
     return $conn;
 }
 
-/**
- * Safely escape any value for HTML output without double-encoding existing entities.
- */
-function e($v): string
+/** Escape a value for printing in HTML. Already-escaped text is not escaped twice (decision D08). */
+function e($value)
 {
-    return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8', false);
+    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8', false);
 }
 
-/**
- * Sanitise user text before storage (trim, remove slashes, convert HTML special chars).
- * Always validate raw trimmed input BEFORE calling clean_input().
- */
-function clean_input($v): string
+/** Sanitise user input: trim + strip slashes + escape HTML (decision D08 / brief). */
+function clean_input($value)
 {
-    $text = trim((string)($v ?? ''));
-    $text = stripslashes($text);
-    return htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+    $value = trim((string)($value ?? ''));
+    $value = stripslashes($value);
+    return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 }
 
-/**
- * Redirect to a relative page within the site and stop script execution immediately.
- * Refuses absolute/external URLs and header-injection characters.
- */
-function redirect(string $url): void
+/** Redirect to a local page and stop the script. Absolute URLs are refused (no open redirects). */
+function redirect($url)
 {
-    $trimmed = trim($url);
-    $is_unsafe = (
-        $trimmed === '' ||
-        strpos($trimmed, "\r") !== false ||
-        strpos($trimmed, "\n") !== false ||
-        strpos($trimmed, '//') === 0 ||
-        strpos($trimmed, '\\') !== false ||
-        preg_match('/^[a-zA-Z][a-zA-Z0-9+.-]*:/', $trimmed) === 1
-    );
-
-    $target = $is_unsafe ? 'index.php' : $trimmed;
-    header('Location: ' . $target);
+    if (!is_string($url) || preg_match('#^([a-z][a-z0-9+.-]*:|//)#i', $url)) {
+        $url = 'index.php';
+    }
+    header('Location: ' . $url);
     exit;
 }
 
-/**
- * Return the current session's anti-CSRF token, generating one if needed.
- * Call before HTML output on pages that render POST state-changing forms.
- */
-function csrf_token(): string
+/** Returns ' aria-current="page"' when $key is the current page (used by nav.inc). */
+function nav_current($key)
 {
-    start_secure_session();
-    if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-    }
-    return $_SESSION['csrf_token'];
+    global $active_page;
+    return (isset($active_page) && $active_page === $key) ? ' aria-current="page"' : '';
 }
 
-/**
- * Return the hidden HTML input containing the session's CSRF token.
- */
-function csrf_field(): string
+/* ---------- CSRF protection (every POST that changes data) ---------- */
+
+/** The session token. Call it BEFORE any HTML is printed on a page that has a form. */
+function csrf_token()
+{
+    start_secure_session();
+    if (empty($_SESSION['csrf'])) {
+        $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf'];
+}
+
+/** Hidden input to put inside a POST form. */
+function csrf_field()
 {
     return '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
 }
 
-/**
- * Verify that a POST request carries the active session's CSRF token.
- * Responds with HTTP 403 Forbidden and halts execution on mismatch.
- */
-function csrf_check(): void
+/** Stop the request with 403 unless the posted token matches the session token. */
+function csrf_check()
 {
     start_secure_session();
-    $posted = isset($_POST['csrf_token']) && is_string($_POST['csrf_token']) ? $_POST['csrf_token'] : '';
-    $stored = isset($_SESSION['csrf_token']) && is_string($_SESSION['csrf_token']) ? $_SESSION['csrf_token'] : '';
-
-    if ($stored === '' || $posted === '' || !hash_equals($stored, $posted)) {
+    $sent = $_POST['csrf_token'] ?? '';
+    $real = $_SESSION['csrf'] ?? '';
+    if (!is_string($sent) || $real === '' || !hash_equals($real, $sent)) {
         http_response_code(403);
-        $page_title  = 'Forbidden';
-        $body_class  = 'page-login';
-        $active_page = '';
-        include __DIR__ . '/header.inc';
-        echo '        <div class="container">' . "\n";
-        echo '            <h1>Request blocked (403)</h1>' . "\n";
-        echo '            <div class="msg msg--error" role="alert">' . "\n";
-        echo '                <p>Your security token was missing or expired. Please go back, refresh the page and try again.</p>' . "\n";
-        echo '            </div>' . "\n";
-        echo '            <p><a class="btn" href="index.php">Return to Home</a></p>' . "\n";
-        echo '        </div>' . "\n";
-        include __DIR__ . '/footer.inc';
-        exit;
+        exit('Invalid or expired form. Please go back, reload the page and try again.');
     }
 }
 
-/**
- * Return aria-current="page" when $key matches the current page's $active_page.
- */
-function nav_current(string $key): string
-{
-    $active = $GLOBALS['active_page'] ?? '';
-    return ($active === $key) ? ' aria-current="page"' : '';
-}
-
+// Authentication helpers (is_logged_in, require_login ...) live in auth.php.
 require_once __DIR__ . '/auth.php';
+
+// If the visitor already has a session cookie, start the session now (before any output)
+// so that nav.inc can show Manage / Logout. Visitors without a cookie get no session.
+if (isset($_COOKIE[session_name()])) {
+    start_secure_session();
+}
